@@ -1,61 +1,83 @@
 #!/usr/bin/env python3
-"""Regenerate the public placement manifests from the live directories.
+"""Capture a validated Kimi K3 placement as four gzip manifests."""
 
-The package's manifests must describe the layout the headline was measured on,
-and the only authority for that is the disk. This lists every `L<layer>-E<expert>.bin`
-in each role directory, writes it sorted (one name per line, gzipped) to
-k3-public-bench/placement/manifest-<role>.txt.gz, then re-reads each manifest
-and checks it against the directory it came from. Exit 1 on any mismatch.
-
-Roles (from env.sh):
-  internal  DELTAFIN_ROOT/k3-experts          primary
-  green     /Volumes/Green/k3-experts-full    K3_EXPERT_DIR_B  (census: primary ∪ dir_b must be complete)
-  white     /Volumes/White/k3-experts-b       K3_EXPERT_HOT_DIR
-  yellow    /Volumes/Yellow/serve3-green      K3_EXPERT_DIR_C
-"""
+import argparse
 import gzip
 import os
+from pathlib import Path
+import re
 import sys
+import tempfile
 
-ROOT = "$K3_DIR"
-OUT = f"{ROOT}/k3-public-bench/placement"
-ROLES = {
-    "internal": f"{ROOT}/deltafin-root-local/k3-experts",
-    "green": "/Volumes/Green/k3-experts-full",
-    "white": "/Volumes/White/k3-experts-b",
-    "yellow": "/Volumes/Yellow/serve3-green",
-}
-FULL = 82432
+
+BENCH = Path(__file__).resolve().parent
+EXPERT_NAME = re.compile(r"L[^/]*-E[^/]*\.bin")
+EXPECTED = {f"L{layer}-E{expert}.bin" for layer in range(1, 93) for expert in range(896)}
+
+
+def configured_roles():
+    root = Path(os.environ.get("DELTAFIN_ROOT") or Path.home() / "deltafin-root-local")
+    return {
+        "internal": root / "k3-experts",
+        "green": Path(os.environ.get("K3_EXPERT_DIR_B") or "/Volumes/Green/k3-experts-full"),
+        "white": Path(os.environ.get("K3_EXPERT_HOT_DIR") or "/Volumes/White/k3-experts-b"),
+        "yellow": Path(os.environ.get("K3_EXPERT_DIR_C") or "/Volumes/Yellow/serve3-green"),
+    }
 
 
 def listing(path):
-    return sorted(f for f in os.listdir(path) if f.endswith(".bin"))
+    names = set()
+    for entry in path.iterdir():
+        if not EXPERT_NAME.fullmatch(entry.name):
+            continue
+        if entry.is_symlink() or not entry.is_file():
+            raise ValueError(f"{entry} must be a regular expert file on its own drive")
+        names.add(entry.name)
+    return names
+
+
+def validate(roles):
+    sets = {}
+    for role, directory in roles.items():
+        names = listing(directory)
+        unexpected = names - EXPECTED
+        if unexpected:
+            raise ValueError(f"{role}: {len(unexpected)} unknown expert filenames, including {min(unexpected)}")
+        sets[role] = names
+    missing = EXPECTED - sets["green"]
+    if missing:
+        raise ValueError(f"green: full expert set missing {len(missing)} files, including {min(missing)}")
+    return sets
+
+
+def write_manifests(out, sets):
+    out.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=out, prefix=".manifests-") as work:
+        staged = Path(work)
+        for role, names in sets.items():
+            data = "".join(f"{name}\n" for name in sorted(names)).encode("ascii")
+            target = staged / f"manifest-{role}.txt.gz"
+            with target.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
+                compressed.write(data)
+            if gzip.decompress(target.read_bytes()) != data:
+                raise ValueError(f"{role}: manifest re-read did not match the directory listing")
+        for target in staged.iterdir():
+            target.replace(out / target.name)
 
 
 def main():
-    sets = {}
-    for role, path in ROLES.items():
-        if not os.path.isdir(path):
-            print(f"{role}: {path} is not a directory — refusing to write a manifest", file=sys.stderr)
-            return 1
-        names = listing(path)
-        target = f"{OUT}/manifest-{role}.txt.gz"
-        with gzip.open(target, "wt", encoding="utf-8") as fh:
-            fh.write("\n".join(names) + "\n")
-        with gzip.open(target, "rt", encoding="utf-8") as fh:
-            back = [l.strip() for l in fh if l.strip()]
-        if back != names:
-            print(f"{role}: manifest re-read does not match the directory", file=sys.stderr)
-            return 1
-        sets[role] = set(names)
-        print(f"{role:<9} {len(names):>6} files  -> manifest-{role}.txt.gz  (verified against {path})")
-
-    union = sets["internal"] | sets["green"]
-    print(f"census: primary ∪ dir_b = {len(union)} (full set {FULL}) — {'COMPLETE' if len(union) == FULL else '*** INCOMPLETE ***'}")
-    for role in ("white", "yellow"):
-        extra = sets[role] - sets["green"]
-        print(f"{role}: files not in the full set: {len(extra)} {'(ok)' if not extra else '*** unexpected ***'}")
-    return 0 if len(union) == FULL else 1
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=BENCH.parent / "bench-results" / "placement")
+    args = parser.parse_args()
+    try:
+        sets = validate(configured_roles())
+        write_manifests(args.output_dir, sets)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    for role, names in sets.items():
+        print(f"{role:<9} {len(names):>6} files -> {args.output_dir / f'manifest-{role}.txt.gz'}")
+    return 0
 
 
 if __name__ == "__main__":
