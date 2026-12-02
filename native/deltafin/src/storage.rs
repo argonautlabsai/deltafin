@@ -3044,6 +3044,7 @@ struct SplitTraceRecord {
     batch: u64,
     slot: u16,
     chunk_offset: u64,
+    planned_chunks: u8,
     tier: u8,
     prefetch: bool,
     done_ns: u64,
@@ -3131,8 +3132,12 @@ pub fn split_trace_report() -> Option<Vec<String>> {
     if records.is_empty() {
         return Some(vec!["[split] trace on, no chunked reads recorded".to_string()]);
     }
+    Some(render_split_trace(&records))
+}
+
+fn render_split_trace(records: &[SplitTraceRecord]) -> Vec<String> {
     let mut by_source: HashMap<(u64, u16), Vec<SplitTraceRecord>> = HashMap::new();
-    for record in &records {
+    for record in records {
         by_source.entry((record.batch, record.slot)).or_default().push(*record);
     }
     struct PairStats {
@@ -3153,6 +3158,14 @@ pub fn split_trace_report() -> Option<Vec<String>> {
         }
         chunks.sort_by_key(|record| record.chunk_offset);
         let (first, second) = (chunks[0], chunks[1]);
+        if first.planned_chunks != 2
+            || second.planned_chunks != 2
+            || first.chunk_offset != 0
+            || second.chunk_offset == 0
+        {
+            unpaired += 1;
+            continue;
+        }
         let stats = pairs
             .entry((first.prefetch, first.tier, second.tier))
             .or_insert_with(|| PairStats {
@@ -3218,11 +3231,11 @@ pub fn split_trace_report() -> Option<Vec<String>> {
         ));
     }
     lines.push(format!(
-        "[split] records={} sources_unpaired={} (a source counts as unpaired when it had one chunk or more than two)",
+        "[split] records={} sources_unpaired={} (a pair requires two distinct chunks from a planned two-chunk read)",
         records.len(),
         unpaired
     ));
-    Some(lines)
+    lines
 }
 
 /// Probe exactly one tier directory (0 hot, 1 dir_c, 2 secondary/dir_b,
@@ -4085,11 +4098,15 @@ impl Batch {
                 if prefer_internal_home.is_some() && (split_trace_enabled() || trace_enabled()) {
                     let tier = split_fd_tier(file.as_raw_fd());
                     let read_ns = read_started.elapsed().as_nanos() as u64;
-                    if split_trace_enabled() {
+                    if let BatchJobs::Inline(jobs) = &self.jobs
+                        && split_trace_enabled()
+                    {
                         split_trace_record(SplitTraceRecord {
                             batch: self.batch_seq,
                             slot: batch_slot,
                             chunk_offset: source_offset,
+                            // Split-read config caps this at eight.
+                            planned_chunks: jobs.chunks_per_source as u8,
                             tier,
                             prefetch: matches!(self.priority, ReadPriority::Prefetch),
                             done_ns: stall_trace_now_ns().saturating_sub(self.started_ns),
@@ -7344,6 +7361,44 @@ mod tests {
             Err(error) => error,
         };
         assert!(error.to_string().contains("non-symlink"));
+    }
+
+    #[test]
+    fn split_trace_excludes_partial_and_duplicate_sources_from_pair_percentiles() {
+        let record = |slot, chunk_offset, planned_chunks, tier| SplitTraceRecord {
+            batch: 1,
+            slot,
+            chunk_offset,
+            planned_chunks,
+            tier,
+            prefetch: false,
+            done_ns: 2_000_000,
+            read_ns: 1_000_000,
+        };
+        let records = [
+            record(0, 0, 2, 0),
+            record(0, 4096, 2, 1), // complete pair
+            record(1, 0, 4, 0),
+            record(1, 4096, 4, 1), // only two of four landed
+            record(2, 0, 2, 0),
+            record(2, 0, 2, 1), // repeated offset is not a pair
+            record(3, 0, 2, 0), // missing second chunk
+            record(4, 0, 3, 0),
+            record(4, 4096, 3, 0),
+            record(4, 8192, 3, 1), // complete, but not a pair
+        ];
+        let lines = render_split_trace(&records);
+        assert!(
+            lines[0].starts_with("[split] demand c0=hot c1=dir_c n=1 "),
+            "{}",
+            lines.join("\n")
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("[split] tier hot chunks=6 "))
+        );
+        assert!(lines.last().unwrap().contains("sources_unpaired=4"));
     }
 
     #[test]
