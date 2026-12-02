@@ -5,6 +5,10 @@ export K3_EXPERT_DIR_B="${K3_EXPERT_DIR_B:-/Volumes/Green/k3-experts-full}"   # 
 export K3_EXPERT_DIR_C="${K3_EXPERT_DIR_C:-/Volumes/Yellow/serve3-green}"     # replica band on the slowest enclosure (26,684 files; placement/manifest-yellow.txt.gz)
 export K3_EXPERT_HOT_DIR="${K3_EXPERT_HOT_DIR:-/Volumes/White/k3-experts-b}"  # hot replica (50,265 files; placement/manifest-white.txt.gz); primary = internal SSD with the most-used experts copied in (placement/manifest-internal.txt.gz)
 export K3_EXPERT_PREFETCH_GENERATIONS=4   # layers of prefetch lookahead; the engine default is 2 — the measured configuration ran with 4 (the measurement harness), so the package must set it (omission found 2026-09-08 by diffing every K3_ export against the harness)
+# Match the resolved backend, weight representation, and trace mode in the archived arms.
+export K3_DEV=mps K3_MOE=metal K3_SPINE=int8 K3_EXPERT_SCALE4=off
+export K3_EXPERT_PIN_GB=0 K3_PILOT_GATE=off K3_TRACE=off
+unset K3_TRACE_PATH
 # expert reads
 export K3_EXPERT_READ_THREADS=64 K3_EXPERT_PREFETCH_THREADS=8   # PROMOTED 2026-09-06: 12 → 8 prefetch threads = +2.0% at 200 tok (1.1260 vs 1.1044, uncovered wait 70.9 → 58.6 s), +2.2% at 60; the five-knob stack was +1.9% and this knob carries it
 export K3_SPLIT_READ=2 K3_TIER_BALANCE=1
