@@ -14,9 +14,9 @@ floating-point arithmetic (see "Limits").
 ## Headline (2026-09-08, standard lengths)
 
 **1.00 tok/s steady decode over a 512-token completion; 1.13 tok/s over 128
-tokens; 0.96 median on the 17-token benchmark from upstream issue #15 against
-the 0.684 posted there. Time to first token on a 512-token prompt is ~6.3
-minutes.**
+tokens. On the historical 17-token prompt from upstream issue #15, the median
+engine-inclusive rate was 0.96 tok/s. Time to first token on a 512-token
+prompt is ~6.3 minutes.**
 
 Measured in raw completion mode (not the chat template), greedy, on the single
 prompt of record, on the hardware and quantization described below. Twelve cold
@@ -70,14 +70,14 @@ decays as the answer lengthens.
 
 | test | result | reference |
 |---|---|---|
-| public prompt "The capital of France is", 17 tokens, 3 runs (`run-bench.sh`, 2026-09-06) | steady median **0.9631** tok/s (0.8909 / 0.9631 / 0.9633); fresh-process wall 0.80–0.87 tok/s (20–21 s per run) | +41% vs the public 0.6840 |
-| prompt of record "The three main financial statements are", 200 tokens, 2 runs | steady **1.1000 / 1.1211** tok/s; wall 1.087 / 1.105 tok/s (181–184 s per run) | text identical to the text of record |
+| public prompt "The capital of France is", 17 tokens, 3 runs (`run-bench.sh`, 2026-09-06) | engine-inclusive median **0.9631** tok/s (0.8909 / 0.9631 / 0.9633); fresh-process wall 0.80–0.87 tok/s (20–21 s per run) | text identical to the text of record |
+| prompt of record "The three main financial statements are", 200 tokens, 2 runs | engine-inclusive **1.1000 / 1.1211** tok/s; wall 1.087 / 1.105 tok/s (181–184 s per run) | text identical to the text of record |
 
 Champion of record with the internal harness (interleaved same-session pair, 2026-09-06): **1.0586 / 1.0725** tok/s against 0.9645 / 0.9562 for the previous configuration in the same hour (+11%). The package numbers above are what `run-bench.sh` reproduces in a later, slower machine state; 200-token results move by several percent with machine state across a day, and 17-token results scatter by about 3% run to run, so compare medians and same-hour pairs.
 
 DFlash2 (optional block drafter, `K3_DSPARK=on K3_DSPARK_MODEL=dflash2 K3_DSPARK_MAX_DRAFTS=4`, not part of the headline): on ten general prompts at 200 tokens it is +20–30% where the Qwen drafter dies and its own acceptance stays above ~60%, and a loss where Qwen is alive or its acceptance is under ~50% (median +12.6%). Its generated text can differ from the headline path (see "Limits"); the headline numbers above are Qwen-drafter numbers with token-identical text.
 
-Update 2026-09-06: the package headline above was re-run cold on the final configuration (wider bands + prefetch threads 8, no monitoring process running): France median 0.9631, record 1.1000 / 1.1211, texts identical.
+Update 2026-09-06: the package headline above was re-run cold on the final configuration (wider bands + prefetch threads 8, no monitoring process running): engine-inclusive rates were 0.9631 median for France and 1.1000 / 1.1211 for the record prompt. Texts were identical.
 
 Update 2026-09-06: widening the two replica bands on the freed enclosure space (see "placement by role") gave **1.0515 / 1.0558** tok/s on the prompt of record against 0.9949 / 0.9976 twenty minutes earlier on the same layout without the copies (+5.9%, text identical). The package headline below is being re-run on this layout.
 
