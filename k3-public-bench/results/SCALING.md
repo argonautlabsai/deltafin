@@ -79,10 +79,10 @@ model because the rows are processed in passes that each re-read a layer's
 experts. That is an engine scheduling cost, not a storage one, and it is the
 next thing to fix.
 
-**The internal drive alone lands below the published single figure.** The
-public reference for the France prompt is 0.6840 tok/s; our internal-only
-median is 0.5483. The public setup is not documented as single-drive, so that
-is not a like-for-like comparison; the four-drive 0.9631 is the fair one.
+[Upstream issue #15](https://github.com/gavamedia/deltafin/issues/15) uses the
+same France prompt and reports 0.6840 steady decode tok/s. Our ladder reports
+engine-inclusive rates of 0.5483 on the internal drive and 0.9631 on four
+drives. Compare within the ladder for a common timing definition.
 
 **Identity across layouts is not claimed.** On a given layout the prompts of
 record are token-identical between drafter on and off. Between storage layouts,
