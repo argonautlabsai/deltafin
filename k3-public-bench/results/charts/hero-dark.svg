@@ -6,11 +6,11 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:date>2026-09-09T17:43:55.984177</dc:date>
+    <dc:date>2026-12-02T02:32:51.736839</dc:date>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
-      <dc:title>Matplotlib v3.10.9, https://matplotlib.org/</dc:title>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
      </cc:Agent>
     </dc:creator>
    </cc:Work>
@@ -40,7 +40,7 @@ Q 18.72 22.32 18.72 23.436
 L 18.72 114.804 
 Q 18.72 115.92 25.92 115.92 
 z
-" clip-path="url(#p52779b59c1)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
+" clip-path="url(#pbebe4e1616)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
    </g>
    <g id="patch_3">
     <path d="M 204.48 115.92 
@@ -53,7 +53,7 @@ Q 197.28 22.32 197.28 23.436
 L 197.28 114.804 
 Q 197.28 115.92 204.48 115.92 
 z
-" clip-path="url(#p52779b59c1)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
+" clip-path="url(#pbebe4e1616)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
    </g>
    <g id="patch_4">
     <path d="M 383.04 115.92 
@@ -66,7 +66,7 @@ Q 375.84 22.32 375.84 23.436
 L 375.84 114.804 
 Q 375.84 115.92 383.04 115.92 
 z
-" clip-path="url(#p52779b59c1)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
+" clip-path="url(#pbebe4e1616)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
    </g>
    <g id="patch_5">
     <path d="M 561.6 115.92 
@@ -79,36 +79,36 @@ Q 554.4 22.32 554.4 23.436
 L 554.4 114.804 
 Q 554.4 115.92 561.6 115.92 
 z
-" clip-path="url(#p52779b59c1)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
+" clip-path="url(#pbebe4e1616)" style="fill: #161b22; stroke: #30363d; stroke-width: 0.9; stroke-linejoin: miter"/>
    </g>
    <g id="text_1">
-    <text style="font-weight: 700; font-size: 17px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6edf3" x="33.12" y="63.010937" transform="rotate(-0 33.12 63.010937)">1.00 tok/s</text>
+    <text style="fill: #e6edf3; font: 700 17px 'DejaVu Sans'; text-anchor: start" x="33.12" y="63.010937" transform="rotate(-0 33.12 63.010937)">1.00 tok/s</text>
    </g>
    <g id="text_2">
-    <text style="font-size: 7.9px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #b1bac4" x="33.12" y="94.339906" transform="rotate(-0 33.12 94.339906)">steady decode, 512-token answer</text>
+    <text style="fill: #b1bac4; font: 7.9px 'DejaVu Sans'; text-anchor: start" x="33.12" y="94.339906" transform="rotate(-0 33.12 94.339906)">steady decode, 512-token answer</text>
    </g>
    <g id="text_3">
-    <text style="font-weight: 700; font-size: 17px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6edf3" x="211.68" y="63.010937" transform="rotate(-0 211.68 63.010937)">1.13 tok/s</text>
+    <text style="fill: #e6edf3; font: 700 17px 'DejaVu Sans'; text-anchor: start" x="211.68" y="63.010937" transform="rotate(-0 211.68 63.010937)">1.13 tok/s</text>
    </g>
    <g id="text_4">
-    <text style="font-size: 7.9px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #b1bac4" x="211.68" y="94.339906" transform="rotate(-0 211.68 94.339906)">steady decode, 128 tokens</text>
+    <text style="fill: #b1bac4; font: 7.9px 'DejaVu Sans'; text-anchor: start" x="211.68" y="94.339906" transform="rotate(-0 211.68 94.339906)">steady decode, 128 tokens</text>
    </g>
    <g id="text_5">
-    <text style="font-weight: 700; font-size: 17px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6edf3" x="390.24" y="63.010937" transform="rotate(-0 390.24 63.010937)">0.96 tok/s</text>
+    <text style="fill: #e6edf3; font: 700 17px 'DejaVu Sans'; text-anchor: start" x="390.24" y="63.010937" transform="rotate(-0 390.24 63.010937)">0.96 tok/s</text>
    </g>
    <g id="text_6">
-    <text style="font-size: 7.9px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #b1bac4" x="390.24" y="94.339906" transform="rotate(-0 390.24 94.339906)">17-token public prompt (upstream 0.68)</text>
+    <text style="fill: #b1bac4; font: 7.9px 'DejaVu Sans'; text-anchor: start" x="390.24" y="94.339906" transform="rotate(-0 390.24 94.339906)">inclusive, 17-token prompt</text>
    </g>
    <g id="text_7">
-    <text style="font-weight: 700; font-size: 17px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #b1bac4" x="568.8" y="63.010937" transform="rotate(-0 568.8 63.010937)">6.3 min</text>
+    <text style="fill: #b1bac4; font: 700 17px 'DejaVu Sans'; text-anchor: start" x="568.8" y="63.010937" transform="rotate(-0 568.8 63.010937)">6.3 min</text>
    </g>
    <g id="text_8">
-    <text style="font-size: 7.9px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; text-anchor: start; fill: #b1bac4" x="568.8" y="94.339906" transform="rotate(-0 568.8 94.339906)">to first token, 512-token prompt</text>
+    <text style="fill: #b1bac4; font: 7.9px 'DejaVu Sans'; text-anchor: start" x="568.8" y="94.339906" transform="rotate(-0 568.8 94.339906)">to first token, 512-token prompt</text>
    </g>
   </g>
  </g>
  <defs>
-  <clipPath id="p52779b59c1">
+  <clipPath id="pbebe4e1616">
    <rect x="12.96" y="12.96" width="720" height="111.6"/>
   </clipPath>
  </defs>

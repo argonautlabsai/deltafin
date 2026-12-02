@@ -172,7 +172,7 @@ def render(mode):
 
     # ---- 5. hero numbers strip ----
     tiles = [("1.00 tok/s", "steady decode, 512-token answer"), ("1.13 tok/s", "steady decode, 128 tokens"),
-             ("0.96 tok/s", "17-token public prompt (upstream 0.68)"), ("6.3 min", "to first token, 512-token prompt")]
+             ("0.96 tok/s", "inclusive, 17-token prompt"), ("6.3 min", "to first token, 512-token prompt")]
     fig = plt.figure(figsize=(10, 1.55)); fig.set_facecolor(T["surface"]); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
     ax.set_xlim(0, 10); ax.set_ylim(0, 1.55)
     for i, (v, l) in enumerate(tiles):
