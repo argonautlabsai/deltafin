@@ -59,7 +59,7 @@ yet classified** as compute-, storage- or serialization-bound.
 
 Method, per-arm detail and definitions:
 [`results/RESULTS-2026-09-08-standard-lengths.md`](results/RESULTS-2026-09-08-standard-lengths.md).
-Reproduce with `k3-stdbench-0908.sh`; table via `k3-stdbench-table.py`.
+Reproduce with the [standard-length run commands](results/RESULTS-2026-09-08-standard-lengths.md#reproduce-the-standard-length-sets).
 
 ## Historical results (200-token rung, 2026-09-06)
 

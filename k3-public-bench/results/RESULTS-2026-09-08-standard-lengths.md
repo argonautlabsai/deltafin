@@ -143,8 +143,72 @@ comparable. The model, the quantization, the sampling settings, the storage
 layout and the definition of elapsed time all differ, and each of ours is
 recorded above so a reader can judge what a comparison is worth.
 
-Reproduce: each arm is one cold `deltafin run` with the `env.sh` configuration
-(as `run-bench.sh` does for the headline), `--max-new` set to the length and
-`--prompt` set to the prompt of record or `prompt-512-tokens.txt`; drafter-off
-arms add `K3_UAG_DRAFT=off K3_QWEN_ROUNDTRIP_SOFT=0 K3_QWEN_REARM=0`. The
-figures above are read from the engine's `[stats]` lines as defined here.
+## Reproduce the standard-length sets
+
+Prepare the complete local drive layout from [the placement guide](../placement/README.md)
+and configure the four paths in [`env.sh`](../env.sh). Each measured process must
+start with zero missing experts. Otherwise it can fetch files during the run.
+The historical `run-bench.sh` uses different completion lengths.
+
+Run this from the repository root on Apple Silicon. This schedule follows the
+recorded forward/reverse design and puts `TG512_OFF_B` last. The repository
+preserves the per-arm summary and exact long prompt. It omits the original
+standard-length raw logs and private harness.
+
+```sh
+(
+    set -eu
+    . ./k3-public-bench/env.sh
+    binary=${DELTAFIN_BENCH_BINARY:-./target/release/deltafin}
+    short='The three main financial statements are'
+    long=$(cat k3-public-bench/results/prompt-512-tokens.txt)
+    mkdir -p bench-results
+    out=$(mktemp -d "$PWD/bench-results/standard-lengths.XXXXXX")
+    printf 'Benchmark logs: %s\n' "$out"
+
+    run_arm() (
+        arm=$1
+        limit=$2
+        prompt=$3
+        case "$arm" in
+            *_OFF_*) export K3_UAG_DRAFT=off K3_QWEN_ROUNDTRIP_SOFT=0 K3_QWEN_REARM=0 ;;
+        esac
+        if pgrep -x deltafin >/dev/null; then
+            printf '%s: stop the resident DeltaFin process before measuring\n' "$arm" >&2
+            exit 1
+        fi
+        caffeinate -is "$binary" run --model-root "$DELTAFIN_ROOT" --stats \
+            --max-new "$limit" --prompt "$prompt" > "$out/$arm.txt" 2> "$out/$arm.log"
+        grep -Eq '^\[native\] host=.* lazy-missing=0( |$)' "$out/$arm.log" || {
+            printf '%s: incomplete expert census; inspect %s\n' "$arm" "$out/$arm.log" >&2
+            exit 1
+        }
+        awk -v expected="$limit" '/^\[stats\] generated=/ {
+            split($2, field, "=")
+            if (++samples == 1) first = field[2]
+            final = field[2]
+        } END { exit !(samples >= 2 && first == 1 && final == expected) }' "$out/$arm.log" || {
+            printf '%s: incomplete timing or token count; inspect %s\n' "$arm" "$out/$arm.log" >&2
+            exit 1
+        }
+    )
+
+    run_arm TG128_ON_A  128 "$short"
+    run_arm TG128_OFF_A 128 "$short"
+    run_arm TG512_ON_A  512 "$short"
+    run_arm TG512_OFF_A 512 "$short"
+    run_arm PP512_ON_A    8 "$long"
+    run_arm PP512_OFF_A   8 "$long"
+
+    run_arm PP512_OFF_B   8 "$long"
+    run_arm PP512_ON_B    8 "$long"
+    run_arm TG512_ON_B  512 "$short"
+    run_arm TG128_OFF_B 128 "$short"
+    run_arm TG128_ON_B  128 "$short"
+    run_arm TG512_OFF_B 512 "$short"
+)
+```
+
+Read the first and final `[stats]` entries in each log using the definitions
+above. The prefill rows use first-token latency only. Retain the generated text
+for output comparisons before interpreting a difference in speed.
