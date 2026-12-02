@@ -2883,7 +2883,7 @@ fn split_eta_rates() -> &'static [f64; 4] {
         if let Ok(raw) = std::env::var("K3_SPLIT_ETA_GBPS") {
             for (slot, value) in rates.iter_mut().zip(raw.split(',')) {
                 if let Ok(parsed) = value.trim().parse::<f64>() {
-                    if parsed > 0.0 {
+                    if parsed.is_finite() && parsed > 0.0 {
                         *slot = parsed;
                     }
                 }
@@ -5502,6 +5502,9 @@ fn mirror_bias() -> [f64; 4] {
             let Ok(factor) = value.trim().parse::<f64>() else {
                 continue;
             };
+            if !factor.is_finite() {
+                continue;
+            }
             let index = match name.trim() {
                 "internal" => 0,
                 "K3C" | "dir_c" => 1,
@@ -6250,7 +6253,7 @@ fn tier_bandwidth() -> [f32; TIER_COUNT] {
         if let Ok(raw) = std::env::var("K3_TIER_BW") {
             for (slot, field) in bw.iter_mut().zip(raw.split(',')) {
                 if let Ok(value) = field.trim().parse::<f32>() {
-                    if value > 0.0 {
+                    if value.is_finite() && value > 0.0 {
                         *slot = value;
                     }
                 }
@@ -6385,6 +6388,36 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn disk_scheduler_keeps_defaults_for_nonfinite_costs() {
+        const ISOLATED: &str = "DELTAFIN_TEST_DISK_COSTS";
+        if std::env::var_os(ISOLATED).is_none() {
+            // Scheduler tuning is latched per process.
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "storage::tests::disk_scheduler_keeps_defaults_for_nonfinite_costs",
+                ])
+                .env(ISOLATED, "1")
+                .env("K3_SPLIT_ETA_GBPS", "inf,NaN,-inf,12.5")
+                .env("K3_TIER_BW", "inf,NaN,8")
+                .env("K3_MIRROR_BIAS", "internal:NaN,K3C:inf,K3B:-inf,K3A:1.5")
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success()
+                    && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+                "{}\n{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            return;
+        }
+        assert_eq!(*split_eta_rates(), [5.6, 5.6, 5.6, 12.5]);
+        assert_eq!(tier_bandwidth(), [7.01, 5.63, 8.0]);
+        assert_eq!(mirror_bias_report(), [1.0, 1.0, 1.0, 1.5]);
+    }
 
     #[test]
     fn deferred_source_open_flags_keep_the_symlink_guard() {
