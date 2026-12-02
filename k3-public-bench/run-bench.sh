@@ -2,10 +2,14 @@
 # Reproducible speed benchmark for Kimi K3 on deltafin (Apple silicon, SSD-streamed experts).
 # Runs the public 17-token "France" prompt 3x and the 200-token prompt of record 2x, cold (no resident engine),
 # checks text identity against the texts of record, and writes results/RESULTS.md.
-# Usage: sh run-bench.sh [path/to/deltafin]   (defaults to ../engines/deltafin/target/release/deltafin)
+# Usage: sh run-bench.sh [path/to/deltafin]   (defaults to ../target/release/deltafin)
 set -u
-HERE=$(cd "$(dirname "$0")" && pwd); DF=${1:-$HERE/../engines/deltafin/target/release/deltafin}
+HERE=$(cd "$(dirname "$0")" && pwd); DF=${1:-$HERE/../target/release/deltafin}
 . "$HERE/env.sh"
+[ -x "$DF" ] && [ -f "$DF" ] || {
+  printf 'deltafin binary is not executable: %s\nBuild with cargo build --release or pass the binary path.\n' "$DF" >&2
+  exit 1
+}
 [ -d "$DELTAFIN_ROOT/k3-experts" ] || { echo "model root not found: DELTAFIN_ROOT=$DELTAFIN_ROOT (export DELTAFIN_ROOT or edit env.sh)"; exit 1; }
 OUT=$HERE/results; mkdir -p "$OUT"; TS=$(date '+%Y-%m-%d %H:%M')
 md5_of() { python3 - "$1" <<'PY'
