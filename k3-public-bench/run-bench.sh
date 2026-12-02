@@ -7,7 +7,11 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd); DF=${1:-$HERE/../engines/deltafin/target/release/deltafin}
 . "$HERE/env.sh"
 [ -d "$DELTAFIN_ROOT/k3-experts" ] || { echo "model root not found: DELTAFIN_ROOT=$DELTAFIN_ROOT (export DELTAFIN_ROOT or edit env.sh)"; exit 1; }
-OUT=$HERE/results; mkdir -p "$OUT"; TS=$(date '+%Y-%m-%d %H:%M')
+OUT_ROOT=${DELTAFIN_BENCH_OUT:-$HERE/../bench-results}
+mkdir -p "$OUT_ROOT" || exit 1
+OUT=$(mktemp -d "$OUT_ROOT/deltafin.XXXXXX") || exit 1
+TS=$(date '+%Y-%m-%d %H:%M')
+printf 'Benchmark logs and report: %s\n' "$OUT"
 measure_arm() {
   python3 - "$1" "$2" "$3" "$4" "$HERE/results/text-of-record-$2.txt" <<'PYARM'
 import hashlib

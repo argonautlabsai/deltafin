@@ -153,9 +153,10 @@ harness, drive tools): https://github.com/argonautlabsai/argodrive — deltafin-
 2. Edit the four paths at the top of `env.sh`.
 3. `sh run-bench.sh` (or `sh run-bench.sh /path/to/deltafin`). It refuses to run
    while another deltafin process is resident: every arm is cold.
-4. Read `results/RESULTS.md`. A text md5 that differs from the text of record means
-   the run is not comparable (wrong quantization, missing expert files, or a
-   numerics change); speed from such a run must not be quoted.
+4. Read `RESULTS.md` in the printed run directory. Each run creates a new
+   subdirectory under `bench-results/` at the repository root. Set
+   `DELTAFIN_BENCH_OUT` to choose another parent. If an arm fails validation,
+   the runner prints the reason and keeps its logs without writing a report.
 
 ## Measurement rules we hold ourselves to
 
