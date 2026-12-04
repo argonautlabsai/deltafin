@@ -43,6 +43,18 @@ const WORKSPACE_INPUTS: &[&str] = &[
     "tools/README.md",
 ];
 
+// This fork ships these standalone benchmark and placement tools alongside
+// the archived results. They are outside the compiled runtime and test graph.
+const STANDALONE_BENCHMARK_SCRIPTS: &[&str] = &[
+    "k3-public-bench/env.sh",
+    "k3-public-bench/k3-regen-manifests.py",
+    "k3-public-bench/placement/k3-stage-argonaut-green.py",
+    "k3-public-bench/placement/k3-stage-internal-mirror.py",
+    "k3-public-bench/placement/k3-stage-wider-bands.py",
+    "k3-public-bench/results/charts/make-charts.py",
+    "k3-public-bench/run-bench.sh",
+];
+
 const RUST_SOURCE_ROOTS: &[&str] = &[
     "native/deltafin/src",
     "native/deltafin/tests",
@@ -347,9 +359,19 @@ fn tracked_publication_is_compiled_only_and_contains_every_build_input() {
     let required = canonical_inputs(&root);
     assert!(!tracked.is_empty(), "publication audit found no Git index");
 
+    let standalone: BTreeSet<PathBuf> =
+        STANDALONE_BENCHMARK_SCRIPTS.iter().map(PathBuf::from).collect();
+    assert!(
+        standalone.is_disjoint(&required),
+        "standalone benchmark scripts must stay outside the native build graph",
+    );
+
     let forbidden: Vec<_> = tracked
         .iter()
-        .filter(|path| interpreted_extension(path) || python_package_manifest(path))
+        .filter(|path| {
+            (interpreted_extension(path) && !standalone.contains(*path))
+                || python_package_manifest(path)
+        })
         .cloned()
         .collect();
     assert!(
@@ -395,7 +417,7 @@ fn tracked_publication_is_compiled_only_and_contains_every_build_input() {
                 panic!("read tracked publication file {}: {error}", path.display())
             });
         assert!(
-            !interpreted_shebang(&bytes[..length]),
+            !interpreted_shebang(&bytes[..length]) || standalone.contains(relative),
             "tracked source publication contains an extensionless interpreted entrypoint: {}",
             relative.display(),
         );
