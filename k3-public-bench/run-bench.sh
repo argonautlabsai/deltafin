@@ -25,6 +25,12 @@ print(hashlib.md5(t.encode()).hexdigest()[:12], gen or "-", speed or "-")
 PY
 }
 run() { tag=$1; tokens=$2; prompt=$3
+  for path in "$K3_EXPERT_DIR_B" "$K3_EXPERT_HOT_DIR" "$K3_EXPERT_DIR_C"; do
+    [ ! -L "$path" ] && [ -d "$path" ] && [ -r "$path" ] && [ -x "$path" ] || {
+      printf 'Benchmark expert path must be a readable non-symlink directory: %s\n' "$path" >&2
+      exit 1
+    }
+  done
   pgrep -x deltafin >/dev/null && { echo "a deltafin process is already running; benchmarks must run cold"; exit 1; }
   t0=$(python3 -c "import time; print(time.time())")
   caffeinate -is "$DF" run --model-root "$DELTAFIN_ROOT" --stats --max-new "$tokens" --prompt "$prompt" > "$OUT/$tag.log" 2>&1
