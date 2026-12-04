@@ -6,6 +6,22 @@ in the package root) and verified against those directories after writing; the
 previous manifests in this directory described an older staging generation and
 were wrong (see "History").
 
+## Capture a new layout
+
+Set the four path variables from `../env.sh`, then run the generator from the
+repository root:
+
+```sh
+. k3-public-bench/env.sh
+python3 k3-public-bench/k3-regen-manifests.py
+```
+
+The tool writes into `bench-results/placement/` by default. Use `--output-dir`
+to choose another location. It checks each drive before replacing any files,
+requires an exact 82,432-file second base, and rejects expert entries that are
+directories or symlinks. Repeating the capture with the same filenames produces
+byte-identical gzip manifests.
+
 ## Roles and manifests
 
 | role | env var | volume | manifest | files |
