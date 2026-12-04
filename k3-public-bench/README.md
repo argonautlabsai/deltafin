@@ -81,12 +81,10 @@ Update 2026-09-06: the package headline above was re-run cold on the final confi
 
 Update 2026-09-06: widening the two replica bands on the freed enclosure space (see "placement by role") gave **1.0515 / 1.0558** tok/s on the prompt of record against 0.9949 / 0.9976 twenty minutes earlier on the same layout without the copies (+5.9%, text identical). The package headline below is being re-run on this layout.
 
-What the number is: the engine's `[stats] speed`, the steady decode rate over
-the generated tokens (generated / decode elapsed, prefill excluded), which is
-the same definition as the public figure. `run-bench.sh` also reports the
-fresh-process wall throughput (tokens / wall seconds from process start,
-including model load and prefill), which is the user-visible number and is
-much lower on a 17-token completion; quote the two side by side.
+The historical table called the final engine `[stats] speed` steady. It is
+engine-inclusive: generated tokens divided by the engine's final elapsed time.
+New reports distinguish true steady decode (excluding the first-token interval),
+engine-inclusive speed, and fresh-process wall throughput.
 
 Public reference: https://github.com/gavamedia/deltafin/issues/15
 
@@ -155,9 +153,10 @@ harness, drive tools): https://github.com/argonautlabsai/argodrive — deltafin-
 2. Edit the four paths at the top of `env.sh`.
 3. `sh run-bench.sh` (or `sh run-bench.sh /path/to/deltafin`). It refuses to run
    while another deltafin process is resident: every arm is cold.
-4. Read `results/RESULTS.md`. A text md5 that differs from the text of record means
-   the run is not comparable (wrong quantization, missing expert files, or a
-   numerics change); speed from such a run must not be quoted.
+4. Read `RESULTS.md` in the printed run directory. Each run creates a new
+   subdirectory under `bench-results/` at the repository root. Set
+   `DELTAFIN_BENCH_OUT` to choose another parent. If an arm fails validation,
+   the runner prints the reason and keeps its logs without writing a report.
 
 ## Measurement rules we hold ourselves to
 
@@ -165,8 +164,9 @@ harness, drive tools): https://github.com/argonautlabsai/argodrive — deltafin-
   volume that holds expert files (`mdutil -s` to check).
 - Compare candidates only inside one interleaved same-hour bracket: machine state
   moves 200-token results by several percent within a day.
-- The engine's expert census must report `lazy-missing=0`; otherwise it downloads
-  during the run and the number is void.
+- The runner requires a complete expert census (`lazy-missing=0`), exact token
+  count, and matching text (ignoring line breaks) before it includes an arm.
+  It keeps generated text separate from engine diagnostics.
 - Promotion needs a paired 200-token bracket, not a single arm; 17-token runs
   scatter by about 3% and are reported as a median of three.
 
