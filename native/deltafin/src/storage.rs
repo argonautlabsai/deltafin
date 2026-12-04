@@ -2883,7 +2883,7 @@ fn split_eta_rates() -> &'static [f64; 4] {
         if let Ok(raw) = std::env::var("K3_SPLIT_ETA_GBPS") {
             for (slot, value) in rates.iter_mut().zip(raw.split(',')) {
                 if let Ok(parsed) = value.trim().parse::<f64>() {
-                    if parsed > 0.0 {
+                    if parsed.is_finite() && parsed > 0.0 {
                         *slot = parsed;
                     }
                 }
@@ -5519,6 +5519,9 @@ fn mirror_bias() -> [f64; 4] {
             let Ok(factor) = value.trim().parse::<f64>() else {
                 continue;
             };
+            if !factor.is_finite() {
+                continue;
+            }
             let index = match name.trim() {
                 "internal" => 0,
                 "K3C" | "dir_c" => 1,
@@ -6267,7 +6270,7 @@ fn tier_bandwidth() -> [f32; TIER_COUNT] {
         if let Ok(raw) = std::env::var("K3_TIER_BW") {
             for (slot, field) in bw.iter_mut().zip(raw.split(',')) {
                 if let Ok(value) = field.trim().parse::<f32>() {
-                    if value > 0.0 {
+                    if value.is_finite() && value > 0.0 {
                         *slot = value;
                     }
                 }
@@ -6402,6 +6405,8 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    mod scheduler_rates;
 
     #[test]
     fn deferred_source_open_flags_keep_the_symlink_guard() {
