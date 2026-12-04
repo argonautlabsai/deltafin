@@ -14263,6 +14263,7 @@ mod tests {
             retained,
             hits,
             demand,
+            demand_ticket,
         } = second
         else {
             panic!("tier-resident tile did not use the scattered lease");
@@ -14274,6 +14275,7 @@ mod tests {
             vec![3, 7]
         );
         assert!(hits.is_empty());
+        assert!(demand_ticket.is_none());
         let demand = demand.expect("expert 11 is not a candidate and must stream");
         assert_eq!(demand.expert_ids(), [11]);
 
