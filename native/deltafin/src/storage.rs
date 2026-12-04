@@ -6007,10 +6007,11 @@ fn open_deferred_catalog_source(
             ));
         }
     }
-    EXPERT_OPEN_NS.fetch_add(
-        open_started.elapsed().as_nanos() as u64,
-        Ordering::Relaxed,
-    );
+    // The open-site trace record times openat() alone (see the transfer
+    // record's note); fstat, the length check and the cache-policy fcntl in
+    // finish_catalog_open below are not part of it.
+    let open_ns = open_started.elapsed().as_nanos() as u64;
+    EXPERT_OPEN_NS.fetch_add(open_ns, Ordering::Relaxed);
     EXPERT_OPEN_COUNT.fetch_add(1, Ordering::Relaxed);
     if descriptor < 0 {
         let error = io::Error::last_os_error();
@@ -6047,7 +6048,7 @@ fn open_deferred_catalog_source(
                 layer,
                 expert,
                 trace_src_of(served),
-                open_started.elapsed().as_nanos() as u64,
+                open_ns,
             );
         }
     }
