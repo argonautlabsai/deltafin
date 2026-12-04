@@ -3986,7 +3986,7 @@ impl Batch {
                 // Chunk jobs share per-(source, home) descriptors cached on
                 // the batch; legacy whole-file jobs keep a fresh open with
                 // the legacy probe order.
-                let legacy_file;
+                let legacy_read;
                 let mut eta_guard: Option<SplitEtaGuard> = None;
                 let file: &File = if let (Some(tiers), true) =
                     (self.chunk_tier_files.as_deref(), prefer_internal_home.is_some())
@@ -4064,9 +4064,9 @@ impl Batch {
                         }
                     }
                 } else {
-                    legacy_file =
+                    legacy_read =
                         open_deferred_catalog_source(catalog, source_name, prefer_internal_home)?;
-                    &legacy_file
+                    &legacy_read.0
                 };
                 let read_started = std::time::Instant::now();
                 advise_read_range(file, source_offset, destination.len());
@@ -4157,12 +4157,6 @@ impl Batch {
                         );
                     }
                 }
-                // The record has landed: this device no longer owes it. Placed
-                // after the transfer rather than after the open, because the
-                // open returns in ~0.1 ms while the 17.5 MB read takes ~2 ms —
-                // retiring at open would make every device look idle and the
-                // policy would collapse back to a static order.
-                mirror_retire();
                 drop_completed_cache(file, catalog.cache_policy, source_offset, job.length);
             }
         }
@@ -5373,16 +5367,6 @@ static MIRROR_OUTSTANDING: [PaddedU64; 4] = [
     PaddedU64(AtomicU64::new(0)),
 ];
 
-thread_local! {
-    /// Device this worker most recently dispatched to, so the completion site
-    /// can decrement the right counter. Safe because in the catalog path the
-    /// open and the read are sequential on the SAME worker thread. Cached-open
-    /// paths never call the dispatcher, so they never increment, and therefore
-    /// must not decrement — `None` records that.
-    static MIRROR_INFLIGHT_DEV: std::cell::Cell<Option<MirrorDev>> =
-        const { std::cell::Cell::new(None) };
-}
-
 /// Estimated microseconds for `dev` to finish one more expert record.
 fn mirror_eta_us(dev: MirrorDev) -> u64 {
     let index = dev as usize;
@@ -5394,31 +5378,20 @@ fn mirror_eta_us(dev: MirrorDev) -> u64 {
     unit.saturating_mul(queued.saturating_add(1))
 }
 
-/// Mark a dispatch to `dev` as in flight (MODE 2 only).
-fn mirror_issue(dev: MirrorDev) {
-    if mirror_sched_mode() != 2 {
-        return;
+/// Owns one mode-2 dispatch until the data transfer completes or fails.
+struct MirrorDispatch(MirrorDev);
+
+impl MirrorDispatch {
+    fn issue(dev: MirrorDev) -> Self {
+        MIRROR_OUTSTANDING[dev as usize].0.fetch_add(1, Ordering::Relaxed);
+        Self(dev)
     }
-    MIRROR_OUTSTANDING[dev as usize].0.fetch_add(1, Ordering::Relaxed);
-    MIRROR_INFLIGHT_DEV.with(|slot| slot.set(Some(dev)));
 }
 
-/// Retire the dispatch this worker last issued (MODE 2 only). Idempotent: the
-/// slot is cleared, so a second call cannot drive the counter negative — an
-/// under-count merely makes a device look freer, whereas an over-count would
-/// permanently exile it from selection.
-pub(crate) fn mirror_retire() {
-    if mirror_sched_mode() != 2 {
-        return;
+impl Drop for MirrorDispatch {
+    fn drop(&mut self) {
+        MIRROR_OUTSTANDING[self.0 as usize].0.fetch_sub(1, Ordering::Relaxed);
     }
-    MIRROR_INFLIGHT_DEV.with(|slot| {
-        if let Some(dev) = slot.take() {
-            MIRROR_OUTSTANDING[dev as usize]
-                .0
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)))
-                .ok();
-        }
-    });
 }
 
 /// Per-device in-flight depth, for telemetry: (internal, C, B, A).
@@ -5983,7 +5956,7 @@ fn open_deferred_catalog_source(
     catalog: &DeferredExactCatalogInner,
     source: &DeferredSourceName,
     home_hint: Option<bool>,
-) -> Result<File> {
+) -> Result<(File, Option<MirrorDispatch>)> {
     unsafe extern "C" {
         // `c_char` is signed on x86_64 and unsigned on aarch64; spelling the
         // C types keeps this declaration valid on both.
@@ -6034,34 +6007,6 @@ fn open_deferred_catalog_source(
             ));
         }
     }
-    // Hinted (K3_SPLIT_READ) opens never consulted the clocks and open once
-    // per CHUNK; charging them the whole-expert cost would inflate the clocks
-    // ~chunks-fold and bias any remaining clock-decided opens.
-    if home_hint.is_none() {
-        mirror_charge_dev(served);
-        // MODE 2: this device now owes one more record. Gated identically to
-        // the charge so the level and the integral always describe the same
-        // population of dispatches — hinted (K3_SPLIT_READ) opens fire once per
-        // CHUNK rather than per expert, and counting them here would inflate
-        // the depth chunk-fold and permanently exile whichever device happened
-        // to be serving a split read.
-        mirror_issue(served);
-    }
-    // Provenance: which drive actually served this expert, and when. Recorded
-    // here because this is the only point that knows BOTH the resolved device
-    // and the expert identity — `[mirror-split]` counts the same decision but
-    // only as a run total, with no timestamp and no expert.
-    if trace_enabled() {
-        if let Some((layer, expert)) = parse_expert_name(source.as_str()) {
-            trace_read(
-                TRACE_BARRIER.load(Ordering::Relaxed),
-                layer,
-                expert,
-                trace_src_of(served),
-                open_started.elapsed().as_nanos() as u64,
-            );
-        }
-    }
     EXPERT_OPEN_NS.fetch_add(
         open_started.elapsed().as_nanos() as u64,
         Ordering::Relaxed,
@@ -6083,7 +6028,30 @@ fn open_deferred_catalog_source(
             error,
         ));
     }
-    finish_catalog_open(catalog, source, descriptor)
+    let file = finish_catalog_open(catalog, source, descriptor)?;
+    // Hinted chunk opens did not consult the mirror clocks. Charging them
+    // the whole-expert cost would bias the remaining clock-decided reads.
+    if home_hint.is_none() {
+        mirror_charge_dev(served);
+    }
+    let dispatch =
+        (home_hint.is_none() && mirror_sched_mode() == 2).then(|| MirrorDispatch::issue(served));
+    // Provenance: which drive actually served this expert, and when. Recorded
+    // here because this is the only point that knows BOTH the resolved device
+    // and the expert identity — `[mirror-split]` counts the same decision but
+    // only as a run total, with no timestamp and no expert.
+    if trace_enabled() {
+        if let Some((layer, expert)) = parse_expert_name(source.as_str()) {
+            trace_read(
+                TRACE_BARRIER.load(Ordering::Relaxed),
+                layer,
+                expert,
+                trace_src_of(served),
+                open_started.elapsed().as_nanos() as u64,
+            );
+        }
+    }
+    Ok((file, dispatch))
 }
 
 /// Validate + configure a freshly opened catalog descriptor (shared by the
@@ -7510,6 +7478,8 @@ mod tests {
             .is_err()
         );
     }
+
+    mod mirror_accounting;
 
     #[test]
     fn deferred_catalog_validates_exact_length_on_the_openat_descriptor() {
