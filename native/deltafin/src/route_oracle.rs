@@ -13,8 +13,8 @@
 //! Semantics: at layer L's mailbox-open the engine submits the recorded
 //! routes of layer L+1+N, so a target layer's tickets are in flight for
 //! N+1 layer-walls before consumption (pilot baseline: 1 wall).
-//! Steps whose records are not exactly one 16-expert row (prefill, ngram
-//! verify passes) are skipped whole — oracle inactive for those passes.
+//! Only complete steps with one 16-expert row for every routed layer qualify.
+//! Incomplete recordings, prefill and multi-row verify passes are skipped whole.
 //!
 //! Requirements: K3_PILOT_EARLY=1 and the prefetch reader (otherwise the
 //! injection block never runs and the arm reports submitted=0 = invalid);
@@ -26,9 +26,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::experts::{
+    K3_EXPERT_TOP_K, K3_EXPERTS_PER_LAYER, K3_MOE_LAYER_FIRST, K3_MOE_LAYER_LAST,
+};
+
 pub struct RouteOracle {
     routes: HashMap<(u64, u32), Vec<u16>>,
-    skip_steps: HashSet<u64>,
     depth: u32,
 }
 
@@ -40,9 +43,6 @@ impl RouteOracle {
     /// Sorted unique recorded expert ids for (pass step, layer); None when
     /// the step is skipped (multi-row pass) or the pair was never recorded.
     pub fn routes_for(&self, step: u64, layer: u32) -> Option<&[u16]> {
-        if self.skip_steps.contains(&step) {
-            return None;
-        }
         self.routes.get(&(step, layer)).map(Vec::as_slice)
     }
 }
@@ -60,11 +60,18 @@ fn load(path: &str, depth: u32) -> Option<RouteOracle> {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
-        let (Some(step), Some(layer)) = (value["step"].as_u64(), value["layer"].as_u64()) else {
+        let Some(step) = value["step"].as_u64() else {
             continue;
         };
-        let layer = layer as u32;
-        let Some(ids) = value["ids"].as_array() else {
+        if skip_steps.contains(&step) {
+            continue;
+        }
+        let layer = value["layer"]
+            .as_u64()
+            .and_then(|layer| u32::try_from(layer).ok())
+            .filter(|layer| (K3_MOE_LAYER_FIRST..=K3_MOE_LAYER_LAST).contains(layer));
+        let (Some(layer), Some(ids)) = (layer, value["ids"].as_array()) else {
+            skip_steps.insert(step);
             continue;
         };
         // Only clean decode passes qualify: exactly one 16-expert row per
@@ -74,18 +81,34 @@ fn load(path: &str, depth: u32) -> Option<RouteOracle> {
         let mut experts: Vec<u16> = ids
             .iter()
             .filter_map(|id| id.as_u64())
-            .filter(|&id| id < 896)
+            .filter(|&id| id < K3_EXPERTS_PER_LAYER as u64)
             .map(|id| id as u16)
             .collect();
         experts.sort_unstable();
         experts.dedup();
-        if ids.len() != 16 || experts.len() != 16 || routes.contains_key(&(step, layer)) {
+        if ids.len() != K3_EXPERT_TOP_K
+            || experts.len() != K3_EXPERT_TOP_K
+            || routes.contains_key(&(step, layer))
+        {
             skip_steps.insert(step);
-            routes.remove(&(step, layer));
             continue;
         }
         routes.insert((step, layer), experts);
     }
+    // A crash-truncated trace can have individually valid rows from only
+    // part of a pass. Exclude all of them so coverage and benchmark counters
+    // only describe complete decode passes.
+    let mut row_counts = HashMap::new();
+    for &(step, _) in routes.keys() {
+        *row_counts.entry(step).or_insert(0) += 1;
+    }
+    let expected = K3_MOE_LAYER_LAST - K3_MOE_LAYER_FIRST + 1;
+    skip_steps.extend(
+        row_counts
+            .into_iter()
+            .filter_map(|(step, count)| (count != expected).then_some(step)),
+    );
+    routes.retain(|(step, _), _| !skip_steps.contains(step));
     if routes.is_empty() {
         eprintln!("[oracle] recording {path} contained no usable decode passes");
         return None;
@@ -96,11 +119,7 @@ fn load(path: &str, depth: u32) -> Option<RouteOracle> {
         skip_steps.len(),
         depth,
     );
-    Some(RouteOracle {
-        routes,
-        skip_steps,
-        depth,
-    })
+    Some(RouteOracle { routes, depth })
 }
 
 pub fn route_oracle() -> Option<&'static RouteOracle> {
@@ -163,4 +182,50 @@ pub fn oracle_report() -> Option<String> {
         ROUTE_MISMATCHES.load(Ordering::Relaxed),
         PILOT_SUPPRESSED.load(Ordering::Relaxed),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replay_only_admits_complete_single_row_steps() {
+        let path =
+            std::env::temp_dir().join(format!("deltafin-oracle-{}.jsonl", std::process::id()));
+        let ids: Vec<_> = (0..16).rev().collect();
+        let row = |step: u64, layer: u64| {
+            serde_json::json!({ "step": step, "layer": layer, "ids": &ids }).to_string()
+        };
+        let mut rows = Vec::new();
+        for layer in 1..=92 {
+            // A clean pass, then partial, duplicate, and unsupported-layer passes.
+            rows.push(row(0, layer));
+            if layer != 92 {
+                rows.push(row(1, layer));
+            }
+            rows.push(row(2, layer));
+            rows.push(row(3, layer));
+        }
+        rows.push(row(2, 1));
+        rows.push(row(3, u64::from(u32::MAX) + 94));
+        rows.push(serde_json::json!({ "step": 4, "layer": 1, "ids": vec![0; 32] }).to_string());
+        rows.push(row(4, 2));
+        std::fs::write(&path, rows.join("\n")).unwrap();
+        let oracle = load(path.to_str().unwrap(), 2);
+        std::fs::remove_file(path).unwrap();
+        let oracle = oracle.expect("the complete pass remains usable");
+
+        assert_eq!(oracle.depth(), 2);
+        assert_eq!(
+            oracle.routes_for(0, 1),
+            Some((0..16).collect::<Vec<u16>>().as_slice())
+        );
+        assert!(oracle.routes_for(0, 92).is_some());
+        for step in 1..=4 {
+            assert!(
+                oracle.routes_for(step, 2).is_none(),
+                "step {step} was not usable"
+            );
+        }
+    }
 }
