@@ -3910,23 +3910,12 @@ impl Batch {
                 }
                 // Device record for the per-read provenance trace (2026-09-06):
                 // this plan-path read carried 45% of a run's expert bytes and
-                // was invisible to the trace. Device from the source's volume,
-                // layer/expert from its file name, priority unknown ("-"), and
-                // the whole job length is one record (bytes = full file unless
-                // the plan chunked it).
+                // was invisible to the trace. Attribute the source to its
+                // configured tier and extract layer/expert from its filename.
                 if trace_enabled() {
                     let name = source.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                     if let Some((layer, expert)) = parse_expert_name(name) {
-                        let path_str = source.path.to_string_lossy();
-                        let code = if path_str.starts_with("/Volumes/Yellow") {
-                            SRC_K3A
-                        } else if path_str.starts_with("/Volumes/Green") {
-                            SRC_K3B
-                        } else if path_str.starts_with("/Volumes/White") {
-                            SRC_K3C
-                        } else {
-                            SRC_INTERNAL
-                        };
+                        let code = plan_trace_source(&source.path);
                         trace_read_prio(
                             TRACE_BARRIER.load(Ordering::Relaxed),
                             layer,
@@ -4121,13 +4110,7 @@ impl Batch {
                     // = this chunk's transfer (a replay needs file + device).
                     if trace_enabled() {
                         if let Some((layer, expert)) = parse_expert_name(source_name.as_str()) {
-                            let source = match tier {
-                                0 => SRC_K3B,
-                                1 => SRC_K3A,
-                                2 => SRC_K3C,
-                                3 => SRC_INTERNAL,
-                                _ => SRC_READ,
-                            };
+                            let source = trace_src_of_tier(usize::from(tier));
                             trace_read_prio(
                                 TRACE_BARRIER.load(Ordering::Relaxed),
                                 layer,
@@ -5906,6 +5889,14 @@ pub(crate) fn parse_expert_name(name: &str) -> Option<(u32, u16)> {
     Some((layer.parse().ok()?, expert.parse().ok()?))
 }
 
+fn plan_trace_source(path: &Path) -> u8 {
+    tier_of_path(path).map_or(SRC_READ, trace_src_of_tier)
+}
+
+fn trace_src_of_tier(tier: usize) -> u8 {
+    MIRROR_DEVS.get(tier).copied().map_or(SRC_READ, trace_src_of)
+}
+
 /// Map the scheduler's device enum onto a trace source tag.
 pub(crate) fn trace_src_of(dev: MirrorDev) -> u8 {
     match dev {
@@ -7500,6 +7491,8 @@ mod tests {
         };
         assert!(error.to_string().contains("expected exact length 4"));
     }
+
+    mod trace_devices;
 
     #[test]
     #[ignore = "global descriptor-count audit; run this test alone"]

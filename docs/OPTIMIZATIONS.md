@@ -314,6 +314,12 @@ This is learned storage placement without learned inference: a route history
 can decide what to fetch while idle, but has no effect on the current router or
 output.
 
+For ARGODRIVE `K3_READ_TRACE` CSVs, the disk-source tags
+`internal`, `K3C`, `K3B`, and `K3A` refer to the configured hot,
+third, second, and primary expert directories respectively. Record each
+directory's actual drive alongside the trace. The `read` tag records transfer
+timing without attributing it to a named disk tier.
+
 ### Native command and server consolidation
 
 **Status: one supported executable.**
