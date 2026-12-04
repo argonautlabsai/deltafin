@@ -8,6 +8,8 @@ rounded data ends on a square baseline; recessive grid; text in text tokens, nev
 the series colour; title / subtitle / footnote hierarchy; system font stack.
 Colour separation checked (OKLab dE >= 15 adjacent, CVD-simulated >= 8) in both modes.
 Values from results/SCALING.md, RESULTS-2026-09-08-standard-lengths.md, PREFILL.md."""
+import argparse
+from pathlib import Path
 import re
 import matplotlib
 matplotlib.use("Agg")
@@ -15,7 +17,6 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Rectangle, Patch
 import numpy as np
 
-OUT = "k3-public-bench/results/charts"
 FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 THEMES = {
     "light": dict(surface="#fcfcfb", t1="#0b0b0b", t2="#52514e", muted="#8a8880", grid="#eceae4", base="#cfcdc5",
@@ -31,7 +32,7 @@ THEMES = {
 def rc(T):
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9.5, "axes.edgecolor": T["base"],
                          "axes.labelcolor": T["t2"], "xtick.color": T["t2"], "ytick.color": T["t2"],
-                         "text.color": T["t1"], "svg.fonttype": "none", "figure.dpi": 100})
+                         "text.color": T["t1"], "svg.fonttype": "none", "svg.hashsalt": "deltafin-benchmark", "figure.dpi": 100})
 
 def style(ax, T, ylabel=""):
     ax.set_facecolor(T["surface"]); ax.figure.set_facecolor(T["surface"])
@@ -67,17 +68,21 @@ def legend(ax, T, handles, labels, **kw):
                    labelcolor=T["t2"], **kw)
     return lg
 
-def save(fig, name, T, mode):
+def save(fig, name, T, mode, out):
     suffix = "" if mode == "light" else "-dark"
-    path = f"{OUT}/{name}{suffix}.svg"
-    fig.savefig(path, bbox_inches="tight", facecolor=T["surface"], pad_inches=0.18)
-    if mode == "light": fig.savefig(f"{OUT}/{name}.png", bbox_inches="tight", facecolor=T["surface"], dpi=160, pad_inches=0.18)
+    path = out / f"{name}{suffix}.svg"
+    fig.savefig(path, bbox_inches="tight", facecolor=T["surface"], pad_inches=0.18,
+                metadata={"Date": None})
+    if mode == "light":
+        fig.savefig(out / f"{name}.png", bbox_inches="tight", facecolor=T["surface"],
+                    dpi=160, pad_inches=0.18)
     plt.close(fig)
-    s = open(path).read()
-    s = re.sub(r"font-family:\s*'?DejaVu Sans'?", f"font-family: {FONT_STACK}", s)
-    open(path, "w").write(s); print("wrote", path)
+    svg = path.read_text(encoding="utf-8")
+    svg = re.sub(r"font-family:\s*'?DejaVu Sans'?", f"font-family: {FONT_STACK}", svg)
+    path.write_text(svg, encoding="utf-8")
+    print("wrote", path)
 
-def render(mode):
+def render(mode, out):
     T = THEMES[mode]; rc(T)
 
     # ---- 1. drive-count ladder ----
@@ -102,7 +107,7 @@ def render(mode):
     titles(ax, T, "Decode speed by number of drives serving the experts",
            "Same engine, prompts and settings on every rung; the four-drive bar is labelled",
            "1 drive ≈ 52%, 2 full mirrors ≈ 73%, 3 drives ≈ 90% of four-drive speed. Four-drive rows are medians of 2 (17-token: 3); 1–3-drive generation rows are single runs.")
-    save(fig, "drive-ladder", T, mode)
+    save(fig, "drive-ladder", T, mode, out)
 
     # ---- 2. steady decode by length and drafter ----
     fig, ax = plt.subplots(figsize=(6.6, 4.4)); fig.subplots_adjust(left=0.11, right=0.98, top=0.8, bottom=0.22)
@@ -117,7 +122,7 @@ def render(mode):
     legend(ax, T, [Patch(color=T["neutral"]), Patch(color=T["accent"])], ["drafter off (plain decode)", "drafter on"],
            loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.3))
     titles(ax, T, "Plain decode is flat with answer length", "The speculative advantage decays as the answer grows")
-    save(fig, "steady-by-length", T, mode)
+    save(fig, "steady-by-length", T, mode, out)
 
     # ---- 3. prefill ----
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 4.4), gridspec_kw={"width_ratios": [1.05, 1.15], "wspace": 0.28})
@@ -142,7 +147,7 @@ def render(mode):
     a2.set_yticks([]); a2.set_xticks([0, 25, 50, 75, 100]); a2.set_xticklabels(["0", "25", "50", "75", "100%"])
     a2.set_xlabel("share of the 373 s prefill on four drives (engine timers)", color=T["t2"], fontsize=8.5)
     titles(a2, T, "Where the four-drive prefill goes", "9.0 TB read for a 1.4 TB expert set — 6.2× re-read amplification")
-    save(fig, "prefill", T, mode)
+    save(fig, "prefill", T, mode, out)
 
     # ---- 4. per-drive draw under the engine vs standalone ceiling (one hue per drive, as on the dashboard) ----
     drives = ["internal SSD\n(2 TB, primary)", "WD SN8100 1 TB\n(direct, hot replica)", "WD SN8100 2 TB\n(direct, full second base)", "WD SN7100 1 TB\n(behind TB5 hub, cold replica)"]
@@ -168,7 +173,7 @@ def render(mode):
     titles(ax, T, "Every drive runs at 88–100% of its own ceiling under the engine",
            "So the read barrier, not total bandwidth, sets the decode speed — one colour per drive, as on the dashboard",
            "Draw from the per-device sampler on the 200-token record arm; ceilings from whole-file reads with no page cache, one drive at a time (results/SCALING.md).")
-    save(fig, "drive-draw", T, mode)
+    save(fig, "drive-draw", T, mode, out)
 
     # ---- 5. hero numbers strip ----
     tiles = [("1.00 tok/s", "steady decode, 512-token answer"), ("1.13 tok/s", "steady decode, 128 tokens"),
@@ -181,7 +186,12 @@ def render(mode):
                                     facecolor=T["tile"], edgecolor=T["tileline"], linewidth=0.9))
         ax.text(x0 + 0.2, 0.92, v, fontsize=17, fontweight="bold", color=(T["t1"] if i < 3 else T["t2"]), va="center")
         ax.text(x0 + 0.2, 0.45, l, fontsize=7.9, color=T["t2"], va="center")
-    save(fig, "hero", T, mode)
+    save(fig, "hero", T, mode, out)
 
 if __name__ == "__main__":
-    for m in ("light", "dark"): render(m)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent)
+    args = parser.parse_args()
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    for mode in ("light", "dark"):
+        render(mode, args.output_dir)
