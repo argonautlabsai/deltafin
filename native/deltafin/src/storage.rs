@@ -3791,13 +3791,14 @@ impl Batch {
                 .is_ok()
             {
                 let cancelled = jobs - next;
-                if self.completion.remaining.fetch_sub(cancelled, Ordering::AcqRel) == cancelled {
-                    let _guard = self.completion.lock.lock().unwrap();
-                    self.completion.condvar.notify_all();
-                }
+                self.completion.remaining.fetch_sub(cancelled, Ordering::AcqRel);
                 break;
             }
         }
+        // Arrival waiters can stop immediately even when already-claimed I/O
+        // keeps the batch alive. Completion waiters still wait for those jobs.
+        let _guard = self.completion.lock.lock().unwrap();
+        self.completion.condvar.notify_all();
     }
 
     fn run_job(&self, job: ReadJob) -> Result<()> {
@@ -8099,6 +8100,54 @@ mod tests {
             .as_slice(bytes.len());
         assert_eq!(&stored[..WORK_QUANTUM], &bytes[..WORK_QUANTUM]);
         assert!(stored[WORK_QUANTUM..].iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn cancellation_wakes_arrival_waiters_before_claimed_jobs_finish() {
+        let directory = TestDirectory::new();
+        let path = directory.write("pending", &[7]);
+        let plan = ReadPlan::open(
+            [Extent::new(&path, 0, BufferKind::Other, 0, 1)],
+            BufferLengths::new(0, 0, 1),
+            1,
+            CachePolicy::Resident,
+        )
+        .unwrap();
+        let arena = BufferArena::new(1).unwrap();
+        let lease = arena
+            .acquire(plan.buffer_lengths, false, ReadPriority::Prefetch)
+            .unwrap()
+            .unwrap();
+        let batch = Batch::new(&plan, lease, ReadPriority::Prefetch);
+        // The worker claimed the only job but its I/O has not completed.
+        batch.next_job.store(1, Ordering::Relaxed);
+
+        let (parked, ready) = std::sync::mpsc::sync_channel(0);
+        thread::scope(|scope| {
+            let done = &batch.completion;
+            let waiter = scope.spawn(move || {
+                let mut guard = done.lock.lock().unwrap();
+                parked.send(()).unwrap();
+                while !done.cancelled.load(Ordering::Acquire) {
+                    let (next, timeout) = done
+                        .condvar
+                        .wait_timeout(guard, Duration::from_secs(2))
+                        .unwrap();
+                    if timeout.timed_out() {
+                        return false;
+                    }
+                    guard = next;
+                }
+                true
+            });
+            ready.recv().unwrap();
+            // Acquiring the lock after the handshake ensures the waiter has
+            // released it to the condvar before cancellation.
+            drop(batch.completion.lock.lock().unwrap());
+            batch.cancel_unclaimed();
+            assert_eq!(batch.completion.remaining.load(Ordering::Acquire), 1);
+            assert!(waiter.join().unwrap(), "cancellation left the waiter asleep");
+        });
     }
 
     #[test]
